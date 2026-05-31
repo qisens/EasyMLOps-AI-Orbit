@@ -1,0 +1,8 @@
+path: /home/moonjb03/EasyMLOps-AI-Orbit/test_yolo_project/tab1_image_viewer/dataset_260511
+train: images/train
+val: images/val
+
+names:
+  0: oil
+  1: water
+  2: bubble

@@ -7,6 +7,7 @@ from core.config import PROJECT_ROOT
 from core.inf_conf import _predict_one
 import cv2
 import shutil
+import pandas as pd
 from pathlib import Path
 from ui.shared.js_assets import save_polygons_for_editor_from_seg_txt #json 만들기 위함
 
@@ -83,6 +84,13 @@ def build_inference_tab(
                 btn_save_bad = gr.Button("선택한 이미지 저장")
             with gr.Row():
                 bad_list_md = gr.Textbox(label="선택된 이미지 리스트", lines=10, interactive=False)
+            # --- CSV 내보내기 UI ---
+            gr.Markdown("### 📊 추론 통계 리포트 내보내기")
+            with gr.Row():
+                btn_export_csv = gr.Button("추론 통계 CSV 다운로드", variant="secondary")
+            with gr.Row():
+                csv_download_file = gr.File(label="다운로드 파일", interactive=False)
+            # ----------------------------------------
 
     ''' state '''
     server_img_dir_state = gr.State()  # 원본 이미지 폴더
@@ -410,6 +418,57 @@ def build_inference_tab(
 
         return summary
 
+    # --- CSV 내보내기 처리 함수 ---
+    def export_statistics_csv(state: dict):
+        if not state or not state.get("infer_dir"):
+            return None
+
+        infer_dir = Path(state["infer_dir"])
+        labels_dir = infer_dir.parent / "labels"
+        
+        if not labels_dir.exists():
+            return None
+
+        stats_data = []
+        
+        for txt_file in labels_dir.glob("*.txt"):
+            with open(txt_file, "r") as f:
+                lines = f.readlines()
+                for line in lines:
+                    parts = line.strip().split()
+                    if len(parts) >= 2:
+                        cls_id = int(parts[0])
+                        conf = float(parts[1])
+                        stats_data.append({
+                            "image": txt_file.name.replace(".txt", ".jpg"), 
+                            "class_id": cls_id, 
+                            "confidence": conf
+                        })
+
+        if not stats_data:
+            return None
+
+        df = pd.DataFrame(stats_data)
+        
+        # 클래스별 요약 통계 계산
+        summary_df = df.groupby("class_id").agg(
+            탐지_객체_수=("class_id", "count"),
+            평균_신뢰도=("confidence", "mean"),
+            최소_신뢰도=("confidence", "min"),
+            최대_신뢰도=("confidence", "max")
+        ).reset_index()
+
+        # CSV 파일 저장
+        save_root = os.path.join(PROJECT_ROOT, "tab7_inference", "reports")
+        os.makedirs(save_root, exist_ok=True)
+        
+        csv_filename = f"inference_stats_{get_today_ymd()}.csv"
+        csv_path = os.path.join(save_root, csv_filename)
+        summary_df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+
+        return csv_path
+    # ----------------------------------------
+
     def render_bad_list(state: dict):
         if not state or not state.get("bad_images"):
             return "선택된 이미지 없음"
@@ -531,6 +590,13 @@ def build_inference_tab(
         outputs=[infer_log_tb],  # 로그창 재활용
     )
 
+    # --- [여기에 추가 3] CSV 다운로드 버튼 이벤트 연결 ---
+    btn_export_csv.click(
+        fn=export_statistics_csv,
+        inputs=[viewer_state],
+        outputs=[csv_download_file]
+    )
+    # ----------------------------------------
 
 def build_tab7_inference(PROJECT_ROOT, RUNS_DIR):
     with gr.Tab("7. 모델 inference"):
