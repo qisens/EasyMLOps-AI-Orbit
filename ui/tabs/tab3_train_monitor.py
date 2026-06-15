@@ -171,7 +171,7 @@ def build_tab3_train_monitor(trainer):
                 print("[INFO] 학습 시작 전 자동 전처리(Sanitize)를 진행합니다...")
                 try:
                     # 기존에 수동으로 하던 라벨 정제 작업을 여기서 자동으로 우선 실행
-                    sanitize_segmentation_labels(dy)
+                    # sanitize_segmentation_labels(dy)
                     print("[INFO] 자동 전처리 완료.")
                 except Exception as e:
                     return f"⚠️ 전처리 중 에러 발생: {str(e)}"

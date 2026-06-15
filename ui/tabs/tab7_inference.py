@@ -239,27 +239,36 @@ def build_inference_tab(
             }
         )
 
-    # yolo txt 저장
+    # yolo txt 저장 (Detect / Segment 통합 지원)
     def save_yolo_txt_from_res(res, txt_path: str):
         """
-        Ultralytics YOLO segmentation 결과(res) → YOLO seg txt 저장
-        포맷: class conf x1 y1 x2 y2 ...
+        Ultralytics YOLO 결과(res) → YOLO txt 저장
+        포맷: class conf x1 y1 x2 y2 ... (또는 w h)
         """
-        if res.masks is None or res.boxes is None:
+        if res.boxes is None or len(res.boxes) == 0:
             open(txt_path, "w").close()
             return
 
         cls_ids = res.boxes.cls.cpu().numpy().astype(int)
         confs = res.boxes.conf.cpu().numpy()
-        polygons = res.masks.xyn  # normalized polygon
 
         lines = []
-        for cls, conf, poly in zip(cls_ids, confs, polygons):
-            if poly is None or len(poly) < 3:
-                continue
-
-            coords = " ".join(f"{x:.6f} {y:.6f}" for x, y in poly)
-            lines.append(f"{cls} {conf:.6f} {coords}")
+        
+        # 1. Segmentation 모델인 경우 (res.masks 데이터가 존재할 때)
+        if hasattr(res, 'masks') and res.masks is not None:
+            polygons = res.masks.xyn  # normalized polygon
+            for cls, conf, poly in zip(cls_ids, confs, polygons):
+                if poly is None or len(poly) < 3:
+                    continue
+                coords = " ".join(f"{x:.6f} {y:.6f}" for x, y in poly)
+                lines.append(f"{cls} {conf:.6f} {coords}")
+                
+        # 2. Object Detection 모델인 경우 (res.masks가 없을 때)
+        else:
+            boxes = res.boxes.xywhn.cpu().numpy()  # normalized cx, cy, w, h
+            for cls, conf, box in zip(cls_ids, confs, boxes):
+                coords = " ".join(f"{v:.6f}" for v in box)
+                lines.append(f"{cls} {conf:.6f} {coords}")
 
         with open(txt_path, "w") as f:
             f.write("\n".join(lines))

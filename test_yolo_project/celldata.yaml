@@ -1,0 +1,6 @@
+path: /home/moonjb03/EasyMLOps-AI-Orbit/test_yolo_project/tab1_image_viewer/dataset_cell_260611
+train: images/train
+val: images/val
+
+nc: 1
+names: ['Cells']
