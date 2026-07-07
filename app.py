@@ -14,6 +14,7 @@ from ui.tabs.tab4_perf_monitor import build_tab4_perf_monitor
 from ui.tabs.tab5_labeling import build_tab5_labeling
 from ui.tabs.tab6_compare import build_tab6_compare
 from ui.tabs.tab7_inference import build_tab7_inference
+from ui.tabs.tab8_assistant import build_tab8_assistant  # 👈 새로 만든 8번 탭 가져오기
 
 SEARCH_BTN_CSS = """
 #search_btn_row {
@@ -89,6 +90,8 @@ def create_demo():
             build_tab6_compare(PROJECT_ROOT, RUNS_DIR)
             #7.inference
             build_tab7_inference(PROJECT_ROOT, RUNS_DIR)
+            #8.지능형 가이드 챗봇 
+            build_tab8_assistant()
 
     return demo, all_js
     #return demo, js(UI 및 JavaScript 리턴)

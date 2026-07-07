@@ -7,6 +7,7 @@ from core.config import PROJECT_ROOT
 from core.inf_conf import _predict_one
 import cv2
 import shutil
+import pandas as pd
 from pathlib import Path
 from ui.shared.js_assets import save_polygons_for_editor_from_seg_txt #json 만들기 위함
 
@@ -83,6 +84,13 @@ def build_inference_tab(
                 btn_save_bad = gr.Button("선택한 이미지 저장")
             with gr.Row():
                 bad_list_md = gr.Textbox(label="선택된 이미지 리스트", lines=10, interactive=False)
+            # --- CSV 내보내기 UI ---
+            gr.Markdown("### 📊 추론 통계 리포트 내보내기")
+            with gr.Row():
+                btn_export_csv = gr.Button("추론 통계 CSV 다운로드", variant="secondary")
+            with gr.Row():
+                csv_download_file = gr.File(label="다운로드 파일", interactive=False)
+            # ----------------------------------------
 
     ''' state '''
     server_img_dir_state = gr.State()  # 원본 이미지 폴더
@@ -231,27 +239,36 @@ def build_inference_tab(
             }
         )
 
-    # yolo txt 저장
+    # yolo txt 저장 (Detect / Segment 통합 지원)
     def save_yolo_txt_from_res(res, txt_path: str):
         """
-        Ultralytics YOLO segmentation 결과(res) → YOLO seg txt 저장
-        포맷: class conf x1 y1 x2 y2 ...
+        Ultralytics YOLO 결과(res) → YOLO txt 저장
+        포맷: class conf x1 y1 x2 y2 ... (또는 w h)
         """
-        if res.masks is None or res.boxes is None:
+        if res.boxes is None or len(res.boxes) == 0:
             open(txt_path, "w").close()
             return
 
         cls_ids = res.boxes.cls.cpu().numpy().astype(int)
         confs = res.boxes.conf.cpu().numpy()
-        polygons = res.masks.xyn  # normalized polygon
 
         lines = []
-        for cls, conf, poly in zip(cls_ids, confs, polygons):
-            if poly is None or len(poly) < 3:
-                continue
-
-            coords = " ".join(f"{x:.6f} {y:.6f}" for x, y in poly)
-            lines.append(f"{cls} {conf:.6f} {coords}")
+        
+        # 1. Segmentation 모델인 경우 (res.masks 데이터가 존재할 때)
+        if hasattr(res, 'masks') and res.masks is not None:
+            polygons = res.masks.xyn  # normalized polygon
+            for cls, conf, poly in zip(cls_ids, confs, polygons):
+                if poly is None or len(poly) < 3:
+                    continue
+                coords = " ".join(f"{x:.6f} {y:.6f}" for x, y in poly)
+                lines.append(f"{cls} {conf:.6f} {coords}")
+                
+        # 2. Object Detection 모델인 경우 (res.masks가 없을 때)
+        else:
+            boxes = res.boxes.xywhn.cpu().numpy()  # normalized cx, cy, w, h
+            for cls, conf, box in zip(cls_ids, confs, boxes):
+                coords = " ".join(f"{v:.6f}" for v in box)
+                lines.append(f"{cls} {conf:.6f} {coords}")
 
         with open(txt_path, "w") as f:
             f.write("\n".join(lines))
@@ -410,6 +427,57 @@ def build_inference_tab(
 
         return summary
 
+    # --- CSV 내보내기 처리 함수 ---
+    def export_statistics_csv(state: dict):
+        if not state or not state.get("infer_dir"):
+            return None
+
+        infer_dir = Path(state["infer_dir"])
+        labels_dir = infer_dir.parent / "labels"
+        
+        if not labels_dir.exists():
+            return None
+
+        stats_data = []
+        
+        for txt_file in labels_dir.glob("*.txt"):
+            with open(txt_file, "r") as f:
+                lines = f.readlines()
+                for line in lines:
+                    parts = line.strip().split()
+                    if len(parts) >= 2:
+                        cls_id = int(parts[0])
+                        conf = float(parts[1])
+                        stats_data.append({
+                            "image": txt_file.name.replace(".txt", ".jpg"), 
+                            "class_id": cls_id, 
+                            "confidence": conf
+                        })
+
+        if not stats_data:
+            return None
+
+        df = pd.DataFrame(stats_data)
+        
+        # 클래스별 요약 통계 계산
+        summary_df = df.groupby("class_id").agg(
+            탐지_객체_수=("class_id", "count"),
+            평균_신뢰도=("confidence", "mean"),
+            최소_신뢰도=("confidence", "min"),
+            최대_신뢰도=("confidence", "max")
+        ).reset_index()
+
+        # CSV 파일 저장
+        save_root = os.path.join(PROJECT_ROOT, "tab7_inference", "reports")
+        os.makedirs(save_root, exist_ok=True)
+        
+        csv_filename = f"inference_stats_{get_today_ymd()}.csv"
+        csv_path = os.path.join(save_root, csv_filename)
+        summary_df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+
+        return csv_path
+    # ----------------------------------------
+
     def render_bad_list(state: dict):
         if not state or not state.get("bad_images"):
             return "선택된 이미지 없음"
@@ -531,6 +599,13 @@ def build_inference_tab(
         outputs=[infer_log_tb],  # 로그창 재활용
     )
 
+    # --- [여기에 추가 3] CSV 다운로드 버튼 이벤트 연결 ---
+    btn_export_csv.click(
+        fn=export_statistics_csv,
+        inputs=[viewer_state],
+        outputs=[csv_download_file]
+    )
+    # ----------------------------------------
 
 def build_tab7_inference(PROJECT_ROOT, RUNS_DIR):
     with gr.Tab("7. 모델 inference"):
