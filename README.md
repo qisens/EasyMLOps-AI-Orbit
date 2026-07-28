@@ -1,3 +1,6 @@
+최종결과보고서는 release 확인
+---
+
 # easyMLOps (Gradio-based MLOps Framework)
 
 This repository provides the implementation of a Gradio-based MLOps framework
